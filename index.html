@@ -45,6 +45,22 @@
   }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button.on { background: var(--ink); color: #fff; }
+  .info {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    width: 17px; height: 17px; margin-left: 4px; padding: 0; vertical-align: 1px;
+    border-radius: 50%; border: 1px solid var(--muted); background: transparent; color: var(--muted);
+    font: italic 700 11px Georgia, serif; cursor: help;
+  }
+  .info:hover, .info:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
+  .info::after {
+    content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
+    width: 270px; padding: 10px 12px; border-radius: 8px; background: var(--ink); color: #fff;
+    font: 400 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    text-align: left; white-space: normal; box-shadow: 0 6px 20px rgba(0,0,0,.18);
+    opacity: 0; pointer-events: none; transition: opacity .12s; z-index: 10;
+  }
+  .info:hover::after, .info:focus::after { opacity: 1; }
+  @media (max-width: 860px) { .info::after { left: auto; right: -40px; transform: none; } }
   .range-row { display: flex; align-items: center; gap: 12px; }
   .range-row input { flex: 1; accent-color: var(--accent); }
   .range-row output {
@@ -108,6 +124,13 @@
       <div class="hint">"Touch" = a tile at either of the port's two settlement spots.</div>
     </div>
     <div class="opt">
+      <label class="title">Prevent complementary ports
+        <button type="button" class="info" aria-label="What are complementary ports?"
+          data-tip="Two 2:1 ports that feed each other. Example: the wood port touches a high-number sheep tile while the sheep port touches a high-number wood tile, so one player who settles both spots gets a huge trading advantage. When on, this can't happen when both tiles are 4–5 dot numbers (5, 6, 8 or 9).">i</button>
+      </label>
+      <div class="seg" data-key="compPorts"><button data-v="1">On</button><button data-v="0">Off</button></div>
+    </div>
+    <div class="opt">
       <label class="title">Multiple 6s/8s on the same resource</label>
       <div class="seg" data-key="multiRed"><button data-v="1">Yes</button><button data-v="0">No</button></div>
       <div class="hint">With 5–6 players there are six 6s/8s for five resources, so "No" allows at most two per resource.</div>
@@ -156,6 +179,7 @@ const pipsOf = n => (n ? 6 - Math.abs(7 - n) : 0);
 
 // Port types 0..4 = 2:1 of that resource, 5 = generic 3:1
 const GENERIC = 5;
+const COMP_PIPS = 4; // "high number" for the complementary-ports rule: 5, 6, 8 or 9
 const TOKEN_VALUES = [2, 3, 4, 5, 6, 8, 9, 10, 11, 12];
 
 /* ---------------- Board layouts ----------------
@@ -198,7 +222,7 @@ const SIZE = 54;
 const SQ3 = Math.sqrt(3);
 // Active layout (set by useLayout)
 let RES_COUNT, TOKEN_COUNT, HEXES, NH, ND, VERTS, hexVerts, vertHexes, nbrs,
-    PORTS, NP, PORT_BAN, LEVELS, RED_CAP, DESERT_SETS, TOTAL_BOARDS, FRAME_OUT, FRAME_IN, VIEWBOX, LAYOUT_LABEL;
+    PORTS, NP, PORT_BAN, HEX_PORTS, PORTS_OF, LEVELS, RED_CAP, DESERT_SETS, TOTAL_BOARDS, FRAME_OUT, FRAME_IN, VIEWBOX, LAYOUT_LABEL;
 
 function fact(n) { let f = 1; for (let i = 2; i <= n; i++) f *= i; return f; }
 function multinomial(counts) {
@@ -286,6 +310,14 @@ function useLayout(cfg) {
   // Resources each hex may not take when 2:1 ports must not touch their own resource
   PORT_BAN = HEXES.map(() => []);
   for (const p of PORTS) if (p.type !== GENERIC) for (const h of p.touch) PORT_BAN[h].push(p.type);
+  // 2:1 ports touching each hex, and 2:1 ports by resource (for the complementary-ports rule)
+  HEX_PORTS = HEXES.map(() => []);
+  PORTS_OF = [[], [], [], [], []];
+  PORTS.forEach(p => {
+    if (p.type === GENERIC) return;
+    PORTS_OF[p.type].push(p);
+    for (const h of p.touch) HEX_PORTS[h].push(p);
+  });
   NP = PORTS.length;
 
   // "No multiple 6s/8s per resource" = spread red numbers as evenly as possible:
@@ -348,6 +380,17 @@ function makeSolver(opts) {
   function okRes(h, v) {
     if (!opts.portTouch && PORT_BAN[h].includes(v)) return false;
     if (!opts.sameRes) for (const n of nbrs[h]) if (res[n] === v) return false;
+    if (opts.compPorts && pipsOf(tok[h]) >= COMP_PIPS) {
+      // Placing a high-number tile of resource v next to the 2:1 port of resource a.
+      // Reject if the v port already touches a high-number a tile (the mirror pair).
+      for (const p of HEX_PORTS[h]) {
+        const a = p.type;
+        if (a === v) continue;
+        for (const q of PORTS_OF[v])
+          for (const k of q.touch)
+            if (res[k] === a && pipsOf(tok[k]) >= COMP_PIPS) return false;
+      }
+    }
     if (!opts.multiRed && (tok[h] === 6 || tok[h] === 8)) {
       let reds = 0;
       for (let k = 0; k < NH; k++)
@@ -633,7 +676,7 @@ function boardMaxDots(board) {
 
 /* ---------------- UI ---------------- */
 if (typeof document !== "undefined") {
-  const state = { players: 4, sameRes: false, sameNum: false, portTouch: false, multiRed: false, maxDots: 9 };
+  const state = { players: 4, sameRes: false, sameNum: false, portTouch: false, compPorts: false, multiRed: false, maxDots: 9 };
 
   const playersSeg = document.getElementById("players"), playersHint = document.getElementById("playersHint");
   const syncPlayers = () => {

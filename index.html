@@ -118,7 +118,7 @@
 </style>
 </head>
 <body>
-<div id="ptr" aria-hidden="true"><span class="ptr-icon">↻</span><span class="ptr-text">Pull for a new board</span></div>
+<div id="ptr" aria-hidden="true"><span class="ptr-icon">↻</span><span class="ptr-text">Pull to refresh</span></div>
 <header>
   <h1>Catan Board Generator</h1>
   <p>Base game for 3–4 players, or the 5–6 player extension. Pick your rules and generate a balanced board.</p>
@@ -697,7 +697,37 @@ function boardMaxDots(board) {
 
 /* ---------------- UI ---------------- */
 if (typeof document !== "undefined") {
-  const state = { players: 4, sameRes: false, sameNum: false, portTouch: false, compPorts: false, multiRed: false, maxDots: 9 };
+  /* ---------- Settings <-> URL ----------
+     Every setting lives in the URL query (e.g. ?players=4&sameRes=no&maxDots=9&rotate=60),
+     so a reload or a shared link keeps it. Missing or invalid values use the defaults. */
+  const DEFAULTS = { players: 4, sameRes: false, sameNum: false, portTouch: false, multiRed: false, compPorts: false, maxDots: 9 };
+  const BOOL_KEYS = ["sameRes", "sameNum", "portTouch", "multiRed", "compPorts"];
+  const params = new URLSearchParams(location.search);
+  const intParam = (key, min, max, fallback) => {
+    const v = params.get(key);
+    const n = v !== null && /^-?\d+$/.test(v.trim()) ? +v : NaN;
+    return n >= min && n <= max ? n : fallback;
+  };
+  const state = { ...DEFAULTS };
+  state.players = intParam("players", 3, 6, DEFAULTS.players);
+  state.maxDots = intParam("maxDots", 9, 15, DEFAULTS.maxDots);
+  for (const k of BOOL_KEYS) {
+    const v = (params.get(k) || "").toLowerCase();
+    if (v === "yes") state[k] = true;
+    else if (v === "no") state[k] = false;
+  }
+  const rot = intParam("rotate", -100000, 100000, 0);
+  viewRotation = rot % 60 === 0 ? ((rot % 360) + 360) % 360 : 0;
+
+  function saveToUrl() {
+    const q = new URLSearchParams();
+    q.set("players", state.players);
+    for (const k of BOOL_KEYS) q.set(k, state[k] ? "yes" : "no");
+    q.set("maxDots", state.maxDots);
+    q.set("rotate", ((viewRotation % 360) + 360) % 360);
+    try { history.replaceState(null, "", location.pathname + "?" + q.toString() + location.hash); } catch (e) { /* ignore */ }
+  }
+  saveToUrl(); // normalise the URL (also drops the reload cache-buster below)
 
   const playersSeg = document.getElementById("players"), playersHint = document.getElementById("playersHint");
   const syncPlayers = () => {
@@ -708,7 +738,7 @@ if (typeof document !== "undefined") {
   };
   playersSeg.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
-    state.players = +b.dataset.p; syncPlayers();
+    state.players = +b.dataset.p; syncPlayers(); saveToUrl();
   });
   syncPlayers();
 
@@ -717,12 +747,13 @@ if (typeof document !== "undefined") {
     const sync = () => seg.querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.v === "1") === state[key]));
     seg.addEventListener("click", e => {
       const b = e.target.closest("button"); if (!b) return;
-      state[key] = b.dataset.v === "1"; sync();
+      state[key] = b.dataset.v === "1"; sync(); saveToUrl();
     });
     sync();
   });
   const range = document.getElementById("maxDots"), out = document.getElementById("maxDotsOut");
-  range.addEventListener("input", () => { state.maxDots = +range.value; out.textContent = range.value; });
+  range.value = state.maxDots; out.textContent = state.maxDots;
+  range.addEventListener("input", () => { state.maxDots = +range.value; out.textContent = range.value; saveToUrl(); });
 
   const legend = document.getElementById("legend");
   RES.forEach(r => {
@@ -731,8 +762,8 @@ if (typeof document !== "undefined") {
     legend.appendChild(s);
   });
 
-  document.getElementById("rotLeft").addEventListener("click", () => { viewRotation -= 60; applyRotation(); });
-  document.getElementById("rotRight").addEventListener("click", () => { viewRotation += 60; applyRotation(); });
+  document.getElementById("rotLeft").addEventListener("click", () => { viewRotation -= 60; applyRotation(); saveToUrl(); });
+  document.getElementById("rotRight").addEventListener("click", () => { viewRotation += 60; applyRotation(); saveToUrl(); });
 
   const msg = document.getElementById("msg");
   const btn = document.getElementById("generate");
@@ -784,9 +815,10 @@ if (typeof document !== "undefined") {
   run();
 
   /* ---------- Pull down to refresh (touch screens) ----------
-     Dragging down from the top of the page generates a new board with the
-     current settings. The browser's own pull-to-reload is turned off in CSS
-     (overscroll-behavior) because a reload would reset the settings. */
+     Dragging down from the top of the page reloads it, picking up any newly
+     deployed version. Settings survive because they live in the URL. The
+     browser's own pull-to-reload is turned off in CSS (overscroll-behavior)
+     so the two gestures don't both fire; this one also works in home-screen apps. */
   const ptr = document.getElementById("ptr");
   const ptrIcon = ptr.querySelector(".ptr-icon"), ptrText = ptr.querySelector(".ptr-text");
   const THRESHOLD = 70, MAX_PULL = 110;
@@ -800,11 +832,11 @@ if (typeof document !== "undefined") {
       ptrIcon.style.transform = `rotate(${Math.round(d * 3)}deg)`;
       const ready = d >= THRESHOLD;
       ptr.classList.toggle("ready", ready);
-      ptrText.textContent = ready ? "Release for a new board" : "Pull for a new board";
+      ptrText.textContent = ready ? "Release to refresh" : "Pull to refresh";
     }
   }
   document.addEventListener("touchstart", e => {
-    if (busy || btn.disabled || window.scrollY > 0 || e.touches.length !== 1) return;
+    if (busy || window.scrollY > 0 || e.touches.length !== 1) return;
     if (e.target.closest("input, .info")) return; // leave the slider and tooltip alone
     startY = e.touches[0].clientY;
     pull = 0;
@@ -828,13 +860,14 @@ if (typeof document !== "undefined") {
       busy = true;
       ptr.classList.add("spin");
       ptrIcon.style.transform = "";
-      ptrText.textContent = "Generating…";
+      ptrText.textContent = "Refreshing…";
       setPull(60, true);
-      run(() => setTimeout(() => {
-        ptr.classList.remove("spin", "ready");
-        busy = false;
-        setPull(0, true);
-      }, 300));
+      // Reload with a throwaway query value so caches hand back the latest page;
+      // saveToUrl() strips it again once the page loads.
+      saveToUrl();
+      const q = new URLSearchParams(location.search);
+      q.set("r", Date.now().toString(36));
+      setTimeout(() => location.replace(location.pathname + "?" + q.toString() + location.hash), 150);
     } else {
       setPull(0, true);
     }

@@ -862,17 +862,48 @@ if (typeof document !== "undefined") {
       ptrIcon.style.transform = "";
       ptrText.textContent = "Refreshing…";
       setPull(60, true);
-      // Reload with a throwaway query value so caches hand back the latest page;
-      // saveToUrl() strips it again once the page loads.
-      saveToUrl();
-      const q = new URLSearchParams(location.search);
-      q.set("r", Date.now().toString(36));
-      setTimeout(() => location.replace(location.pathname + "?" + q.toString() + location.hash), 150);
+      setTimeout(hardReload, 150);
     } else {
       setPull(0, true);
     }
     pull = 0;
   };
+  // Reload with a throwaway query value so caches hand back the latest page
+  // (saveToUrl() strips it again once the page loads). Some viewers, such as
+  // in-app file previews, block a page from reloading itself; if we're still
+  // here after a few seconds, stop spinning and just make a new board instead.
+  let reloadWatch = [];
+  function hardReload() {
+    saveToUrl();
+    try {
+      if (/^(https?|file):$/.test(location.protocol)) {
+        const u = new URL(location.href);
+        u.searchParams.set("r", Date.now().toString(36));
+        location.replace(u.href);
+      } else {
+        location.reload();
+      }
+    } catch (e) { /* blocked; handled below */ }
+    reloadWatch.push(setTimeout(() => { try { location.reload(); } catch (e) { /* blocked */ } }, 1500));
+    reloadWatch.push(setTimeout(reloadBlocked, 4000));
+  }
+  function resetPtr() {
+    reloadWatch.forEach(clearTimeout);
+    reloadWatch = [];
+    ptr.classList.remove("spin", "ready");
+    busy = false;
+    setPull(0, true);
+  }
+  function reloadBlocked() {
+    reloadWatch = [];
+    ptr.classList.remove("spin");
+    ptrText.textContent = "Can't reload here. New board instead";
+    run();
+    setTimeout(resetPtr, 1800);
+  }
+  // Coming back via the browser's back/forward cache: clear any leftover spinner
+  window.addEventListener("pageshow", e => { if (e.persisted) resetPtr(); });
+
   document.addEventListener("touchend", endPull);
   document.addEventListener("touchcancel", endPull);
 }

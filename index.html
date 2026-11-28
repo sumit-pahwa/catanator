@@ -56,7 +56,7 @@
   .opt { padding: 12px 0; border-bottom: 1px solid var(--line); }
   .opt:first-child { padding-top: 0; }
   .opt:last-of-type { border-bottom: none; }
-  .opt label.title { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+  .opt .title { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
   .opt .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
   .seg button {
@@ -71,6 +71,8 @@
     border-radius: 50%; border: 1px solid var(--muted); background: transparent; color: var(--muted);
     font: italic 700 11px Georgia, serif; cursor: help;
   }
+  /* Invisible tap margin: 8px around the icon, nothing more */
+  .info::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
   .info:hover, .info:focus-visible { color: var(--ink); border-color: var(--ink); outline: none; }
   .info::after {
     content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
@@ -150,10 +152,10 @@
       <div class="hint">With 5–6 players there are six 6s/8s for five resources, so "No" allows at most two per resource.</div>
     </div>
     <div class="opt">
-      <label class="title">Prevent complementary ports
+      <div class="title">Prevent complementary ports
         <button type="button" class="info" aria-label="What are complementary ports?"
           data-tip="Two 2:1 ports that feed each other. Example: the wood port touches a high-number sheep tile while the sheep port touches a high-number wood tile, so one player who settles both spots gets a huge trading advantage. When set to Yes, this can't happen when both tiles are 4–5 dot numbers (5, 6, 8 or 9).">i</button>
-      </label>
+      </div>
       <div class="seg" data-key="compPorts"><button data-v="1">Yes</button><button data-v="0">No</button></div>
     </div>
     <div class="opt">

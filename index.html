@@ -562,11 +562,12 @@ function makeSolver(opts) {
 
 /* ---------------- Counting helpers ---------------- */
 
-function estimateCount(opts, { probes = 30000, timeMs = 900, onDone }) {
+function estimateCount(opts, { probes = 30000, timeMs = 900, onDone, isStale = () => false }) {
   const solver = makeSolver(opts);
   let sum = 0, sumSq = 0, n = 0, hits = 0;
   const start = performance.now();
   const step = () => {
+    if (isStale()) return; // a newer board was requested; drop this count
     const t0 = performance.now();
     while (performance.now() - t0 < 30 && n < probes) {
       const e = solver.probe();
@@ -770,11 +771,26 @@ if (typeof document !== "undefined") {
   const msg = document.getElementById("msg");
   const btn = document.getElementById("generate");
 
+  // The button comes back as soon as the board is drawn (the count keeps running
+  // in the background), but never sooner than BUTTON_PAUSE after the click, so
+  // each press visibly does something. A new press cancels any running count.
+  const BUTTON_PAUSE = 700; // ms
+  let runId = 0;
+
   // onBoard (optional) is called as soon as the new board is drawn (or generation fails)
   function run(onBoard) {
+    const id = ++runId;
+    const started = performance.now();
+    const isStale = () => id !== runId;
+    const reenable = () => setTimeout(() => {
+      if (isStale()) return;
+      btn.disabled = false;
+      btn.textContent = "Generate board";
+    }, Math.max(0, BUTTON_PAUSE - (performance.now() - started)));
     const opts = { ...state };
     useLayout(layoutFor(opts.players));
     btn.disabled = true;
+    btn.textContent = "Generating…";
     msg.className = "";
     msg.innerHTML = "Generating…";
     setTimeout(() => {
@@ -783,17 +799,19 @@ if (typeof document !== "undefined") {
         msg.className = "err";
         msg.innerHTML = `<span class="big">Couldn't find a board with these options.</span> ` +
           `<span class="sub">Try raising the max dots per intersection or allowing same numbers / resources to touch.</span>`;
-        btn.disabled = false;
+        reenable();
         if (onBoard) onBoard();
         return;
       }
       render(board);
+      reenable();
       if (onBoard) onBoard();
       const maxSeen = boardMaxDots(board);
       msg.innerHTML = `<span class="sub">Counting possible boards for these options…</span>`;
       estimateCount(opts, {
+        isStale,
         onDone: ({ mean, se, n, hits }) => {
-          btn.disabled = false;
+          if (isStale()) return;
           const frac = mean / TOTAL_BOARDS;
           const share = frac >= 0.01 ? `${Math.round(frac * 100)}%` : `about 1 in ${sci(1 / frac)}`;
           let line;
